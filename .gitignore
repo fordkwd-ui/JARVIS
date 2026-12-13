@@ -1,0 +1,32 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# Runtime data & logs
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Node / Frontend (future dashboard)
+frontend/node_modules/
+frontend/dist/
+
+# OS / IDE
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

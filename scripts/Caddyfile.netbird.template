@@ -1,0 +1,31 @@
+# JARVIS NetBird Private HTTPS / WSS Reverse Proxy (Caddy 2+)
+# Bind address: strictly the NetBird private interface / FQDN, NOT 0.0.0.0 or public IPs.
+# Proxies HTTPS + WSS (/ws, /ws/voice, /api/*, /dashboard) to localhost-only FastAPI on 127.0.0.1:8000.
+#
+# For browser microphone access (Remote Live Voice on Safari/Chrome/MacBook/iPhone), HTTPS MUST use
+# a trusted certificate: either install Caddy's Root CA (`caddy trust` / AirDrop root.crt to iPhone)
+# or generate certs with mkcert (`mkcert <NETBIRD_FQDN> <NETBIRD_IP>`).
+
+{
+    admin off
+    auto_https disable_redirects
+}
+
+https://__NETBIRD_HOST__:__PROXY_PORT__ {
+    # Replace `tls internal` with `tls C:\certs\jarvis.pem C:\certs\jarvis-key.pem` if using mkcert
+    tls internal
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    reverse_proxy 127.0.0.1:__APP_PORT__ {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto https
+        header_up X-NetBird-Peer {remote_host}
+    }
+}

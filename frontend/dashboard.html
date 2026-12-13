@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>JARVIS Remote Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --card: #131b2e;
+      --border: #25324d;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.04em; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 0.8rem;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    }
+    .grid {
+      display: grid; gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 1rem; color: var(--accent); }
+    input, textarea, button {
+      font: inherit; border-radius: 8px; border: 1px solid var(--border);
+      background: #0d1524; color: var(--text); padding: 9px 11px;
+    }
+    input, textarea { width: 100%; }
+    button {
+      cursor: pointer; background: #1d4ed8; border-color: #2563eb; font-weight: 600;
+    }
+    button.secondary { background: #1e293b; border-color: var(--border); }
+    button.danger { background: #991b1b; border-color: #dc2626; }
+    button.success { background: #166534; border-color: #16a34a; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .item {
+      border-top: 1px solid var(--border); padding: 9px 0; font-size: 0.9rem;
+    }
+    .item:first-child { border-top: 0; }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+    pre {
+      margin: 8px 0 0; white-space: pre-wrap; word-break: break-word;
+      font-size: 0.82rem; color: #cbd5e1;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>JARVIS Remote Control</h1>
+        <div class="muted" id="subline">Private Tailscale &amp; Telegram Gateway</div>
+      </div>
+      <div class="row">
+        <span class="pill" id="connPill">Checking session...</span>
+        <button class="secondary hidden" id="logoutBtn" onclick="logout()">Sign Out</button>
+      </div>
+    </header>
+
+    <section class="card" id="loginCard" style="max-width:440px;margin:40px auto;">
+      <h2>Application Authentication Required</h2>
+      <p class="muted">Enter your <code>JARVIS_API_TOKEN</code> to unlock the private dashboard.</p>
+      <div class="row" style="margin-top:10px;">
+        <input id="tokenInput" type="password" placeholder="JARVIS_API_TOKEN" autocomplete="current-password" />
+        <button style="width:100%;" onclick="login()">Unlock Dashboard</button>
+      </div>
+      <div class="muted" id="loginErr" style="color:var(--bad);margin-top:8px;"></div>
+    </section>
+
+    <main id="appMain" class="hidden">
+      <div class="grid">
+        <section class="card">
+          <h2>System Health &amp; Remote Security</h2>
+          <div id="healthBox" class="muted">Loading...</div>
+        </section>
+
+        <section class="card">
+          <h2>Pending Approvals</h2>
+          <div id="approvalsBox" class="muted">Loading...</div>
+        </section>
+
+        <section class="card">
+          <h2>Chat / Remote Command</h2>
+          <textarea id="chatInput" rows="3" placeholder="Ask JARVIS or issue a command..."></textarea>
+          <div class="row" style="margin-top:8px;">
+            <button onclick="sendChat()">Send Chat</button>
+            <button class="secondary" onclick="runTask()">Run as Autonomous Task</button>
+          </div>
+          <pre id="chatOut"></pre>
+        </section>
+
+        <section class="card">
+          <h2>Recent Tasks</h2>
+          <div id="tasksBox" class="muted">Loading...</div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let ws = null;
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      if (res.status === 401) {
+        showLogin();
+        throw new Error("Unauthorized");
+      }
+      return res;
+    }
+
+    function showLogin() {
+      document.getElementById("loginCard").classList.remove("hidden");
+      document.getElementById("appMain").classList.add("hidden");
+      document.getElementById("logoutBtn").classList.add("hidden");
+      document.getElementById("connPill").textContent = "Locked";
+    }
+
+    function showApp() {
+      document.getElementById("loginCard").classList.add("hidden");
+      document.getElementById("appMain").classList.remove("hidden");
+      document.getElementById("logoutBtn").classList.remove("hidden");
+    }
+
+    async function checkSession() {
+      const r = await fetch("/api/v1/auth/session", { credentials: "same-origin" });
+      const data = await r.json();
+      if (data.authenticated) {
+        showApp();
+        document.getElementById("connPill").textContent = data.tailscale_user
+          ? `Authenticated (${data.tailscale_user})`
+          : "Authenticated";
+        await refreshAll();
+        connectWs();
+      } else {
+        showLogin();
+      }
+    }
+
+    async function login() {
+      const token = document.getElementById("tokenInput").value;
+      const errEl = document.getElementById("loginErr");
+      errEl.textContent = "";
+      const r = await fetch("/api/v1/auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        errEl.textContent = j.detail || "Authentication failed.";
+        return;
+      }
+      document.getElementById("tokenInput").value = "";
+      await checkSession();
+    }
+
+    async function logout() {
+      await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
+      if (ws) { ws.close(); ws = null; }
+      showLogin();
+    }
+
+    async function refreshAll() {
+      try {
+        const [hRes, rRes, tRes, aRes] = await Promise.all([
+          api("/health/detailed"),
+          api("/api/v1/remote/status"),
+          api("/api/v1/tasks?limit=8"),
+          api("/api/v1/approvals?status=pending&limit=10"),
+        ]);
+        const h = await hRes.json();
+        const rem = await rRes.json();
+        const tasks = await tRes.json();
+        const aprs = await aRes.json();
+
+        const tel = h.telemetry || {};
+        document.getElementById("healthBox").innerHTML = `
+          <div><b>Status:</b> ${h.status} | <b>Host:</b> ${tel.hostname || "-"}</div>
+          <div><b>CPU:</b> ${(tel.cpu_percent ?? 0).toFixed(1)}% | <b>RAM:</b> ${(tel.memory_percent ?? 0).toFixed(1)}%</div>
+          <div><b>Tailscale Compliant:</b> ${rem.tailscale?.security_compliant} (Funnel: ${rem.tailscale?.funnel_detected})</div>
+          <div><b>Telegram Connected:</b> ${rem.telegram?.connected} (Queue delivered: ${rem.telegram?.delivered_notifications})</div>
+        `;
+
+        const apBox = document.getElementById("approvalsBox");
+        apBox.innerHTML = aprs.length ? aprs.map(a => `
+          <div class="item">
+            <div><b>${a.tool_name}</b> (${a.risk_level})</div>
+            <div class="muted">${a.action}</div>
+            <div class="row" style="margin-top:6px;">
+              <button class="success" onclick="decide('${a.id}', true)">Approve</button>
+              <button class="danger" onclick="decide('${a.id}', false)">Deny</button>
+            </div>
+          </div>
+        `).join("") : "<div class='muted'>No pending approvals.</div>";
+
+        const tkBox = document.getElementById("tasksBox");
+        tkBox.innerHTML = tasks.length ? tasks.map(t => `
+          <div class="item">
+            <div><b>${t.status}</b> — ${t.goal}</div>
+            <div class="muted">${t.id}</div>
+            ${["QUEUED","PLANNING","EXECUTING","AWAITING_APPROVAL"].includes(t.status)
+              ? `<button class="danger" style="margin-top:4px;" onclick="cancelTask('${t.id}')">Cancel</button>`
+              : ""}
+          </div>
+        `).join("") : "<div class='muted'>No tasks yet.</div>";
+      } catch (_) {}
+    }
+
+    async function decide(id, approve) {
+      await api(`/api/v1/approvals/${encodeURIComponent(id)}/decision`, {
+        method: "POST",
+        body: JSON.stringify({ approve, decision_by: "dashboard_owner" }),
+      });
+      await refreshAll();
+    }
+
+    async function cancelTask(id) {
+      await api(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ actor: "dashboard_owner" }),
+      });
+      await refreshAll();
+    }
+
+    async function sendChat() {
+      const msg = document.getElementById("chatInput").value.trim();
+      if (!msg) return;
+      document.getElementById("chatOut").textContent = "Thinking...";
+      const r = await api("/api/v1/chat", {
+        method: "POST",
+        body: JSON.stringify({ message: msg, session_id: "dashboard-main", actor: "dashboard" }),
+      });
+      const data = await r.json();
+      document.getElementById("chatOut").textContent = data.reply || JSON.stringify(data, null, 2);
+      await refreshAll();
+    }
+
+    async function runTask() {
+      const cmd = document.getElementById("chatInput").value.trim();
+      if (!cmd) return;
+      document.getElementById("chatOut").textContent = "Running task...";
+      const r = await api("/api/v1/tasks/run", {
+        method: "POST",
+        body: JSON.stringify({ command: cmd, session_id: "dashboard-main", actor: "dashboard" }),
+      });
+      const data = await r.json();
+      document.getElementById("chatOut").textContent = `${data.id}: ${data.status}\n${data.result_summary || data.error || ""}`;
+      await refreshAll();
+    }
+
+    function connectWs() {
+      if (ws) return;
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws/events`);
+      ws.onmessage = () => { refreshAll(); };
+      ws.onclose = () => { ws = null; };
+    }
+
+    checkSession();
+  </script>
+</body>
+</html>

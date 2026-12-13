@@ -1,0 +1,13 @@
+{
+  "name": "jarvis-workspace",
+  "private": true,
+  "description": "Root convenience scripts delegating frontend tooling to ./frontend",
+  "scripts": {
+    "install:frontend": "npm --prefix frontend install",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "preview": "npm --prefix frontend run preview",
+    "test": "npm --prefix frontend run test",
+    "typecheck": "npm --prefix frontend run typecheck"
+  }
+}

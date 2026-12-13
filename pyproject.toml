@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis-assistant"
+version = "0.1.0"
+description = "Cloud-powered personal autonomous AI assistant for Windows with FastAPI, SQLite FTS5, and Hermes Agent integration"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.34.0,<1.0.0",
+    "pydantic>=2.10.0,<3.0.0",
+    "pydantic-settings>=2.7.0,<3.0.0",
+    "httpx>=0.28.0,<1.0.0",
+    "aiosqlite>=0.20.0,<1.0.0",
+    "structlog>=24.4.0,<26.0.0",
+    "psutil>=6.1.0,<8.0.0",
+    "croniter>=5.0.0,<7.0.0",
+    "python-dotenv>=1.0.1,<2.0.0",
+    "websockets>=14.0,<16.0",
+    "sounddevice>=0.5.0,<1.0.0",
+    "numpy>=2.0.0,<3.0.0",
+    "onnxruntime>=1.20.0,<2.0.0",
+    "openwakeword>=0.6.0,<1.0.0",
+    "faster-whisper>=1.1.0,<2.0.0",
+    "pywin32>=308; sys_platform == 'win32'",
+    "pywinauto>=0.6.9; sys_platform == 'win32'",
+    "pycaw>=20260927; sys_platform == 'win32'",
+    "comtypes>=1.4.0; sys_platform == 'win32'",
+    "pillow>=11.0.0",
+    "pyautogui>=0.9.54",
+    "playwright>=1.50.0",
+    "python-docx>=1.1.2",
+    "openpyxl>=3.1.5",
+    "python-pptx>=1.0.2",
+    "reportlab>=4.2.0",
+    "pypdf>=5.0.0",
+    "google-api-python-client>=2.150.0",
+    "google-auth>=2.35.0",
+    "google-auth-oauthlib>=1.2.1",
+    "APScheduler>=3.10.4,<4.0.0",
+    "sqlalchemy>=2.0.35,<3.0.0",
+    "python-telegram-bot>=22.0,<24.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "live_api: live external cloud API tests (skipped unless JARVIS_RUN_LIVE_API_TESTS=1)",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+ignore = ["B008"]
