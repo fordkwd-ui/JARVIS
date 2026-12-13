@@ -1,0 +1,36 @@
+# JARVIS Windows Python 3.12 direct-dependency lock
+# Generated for CPython 3.12, x64. Reinstall with: pip install -r requirements-lock.txt -e .
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+pydantic==2.11.4
+pydantic-settings==2.9.1
+httpx==0.28.1
+aiosqlite==0.21.0
+structlog==25.4.0
+psutil==7.0.0
+croniter==6.0.0
+python-dotenv==1.1.0
+websockets==15.0.1
+sounddevice==0.5.2
+numpy==2.2.6
+onnxruntime==1.22.0
+openwakeword==0.6.0
+faster-whisper==1.1.1
+pywin32==308; sys_platform == "win32"
+pywinauto==0.6.9; sys_platform == "win32"
+pycaw==20240210; sys_platform == "win32"
+comtypes==1.4.0; sys_platform == "win32"
+pillow==11.2.1
+pyautogui==0.9.54
+playwright==1.52.0
+python-docx==1.1.2
+openpyxl==3.1.5
+python-pptx==1.0.2
+reportlab==4.4.1
+pypdf==5.5.0
+google-api-python-client==2.169.0
+google-auth==2.40.1
+google-auth-oauthlib==1.2.2
+APScheduler==3.11.0
+SQLAlchemy==2.0.41
+python-telegram-bot==22.1

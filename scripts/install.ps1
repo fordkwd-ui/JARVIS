@@ -1,109 +1,119 @@
+#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Installs and prepares JARVIS for continuous 24/7 production operation on Windows.
-.DESCRIPTION
-    - Verifies Python 3.12+ and creates/reuses the project-local .venv
-    - Installs Python dependencies explicitly with .\.venv\Scripts\python.exe
-    - Builds compiled React frontend into frontend/dist if frontend/package.json exists
-    - Creates data/, data/backups/, and logs/ directories
-    - Copies .env.example to .env when missing and verifies Settings import
+Installs JARVIS on Windows 10/11 for independent production operation.
 #>
 [CmdletBinding()]
 param(
-    [string]$PythonExecutable = "python",
+    [string]$PythonExecutable = "",
     [switch]$UpgradePip,
-    [switch]$SkipFrontendBuild
+    [switch]$SkipFrontendBuild,
+    [switch]$CreateDesktopShortcut
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-
-$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Push-Location $ProjectRoot
 
 try {
+    if (-not ([Environment]::Is64BitOperatingSystem)) { throw "JARVIS requires a 64-bit Windows operating system." }
+    Write-Host "[JARVIS] Checking Windows deployment prerequisites..." -ForegroundColor Cyan
+
     $VenvDir = Join-Path $ProjectRoot ".venv"
     $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 
-    if (-not (Test-Path $VenvPython)) {
-        Write-Host "[JARVIS] Creating Python virtual environment in .venv..."
-        & $PythonExecutable -m venv $VenvDir
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $VenvPython)) {
-            throw "Failed to create virtual environment at $VenvDir using '$PythonExecutable'."
+    if (-not $PythonExecutable) {
+        $PythonExecutable = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+        if ($PythonExecutable) { $PythonExecutableArgs = @("-3.12") } else {
+            $PythonExecutable = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+            $PythonExecutableArgs = @()
         }
     } else {
-        Write-Host "[JARVIS] Using existing virtual environment: $VenvPython"
+        $PythonExecutableArgs = @()
+    }
+    if (-not $PythonExecutable) { throw "Python not found. Install Python 3.12 with: winget install -e --id Python.Python.3.12" }
+
+    if (-not (Test-Path $VenvPython)) {
+        Write-Host "[JARVIS] Creating Python 3.12 virtual environment..."
+        & $PythonExecutable @($PythonExecutableArgs + @("-m", "venv", $VenvDir))
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $VenvPython)) { throw "Failed to create $VenvDir" }
     }
 
-    $VersionCheck = & $VenvPython -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}'); sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "[JARVIS] Recommended Python version is 3.12 (found $VersionCheck)."
-    } else {
-        Write-Host "[JARVIS] Verified Python $VersionCheck inside .venv."
+    $Version = & $VenvPython -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}'); raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)"
+    if ($LASTEXITCODE -ne 0) { throw "The JARVIS virtual environment must use Python 3.12; found $Version." }
+    if (-not ([Environment]::Is64BitProcess)) {
+        $Is64 = & $VenvPython -c "import struct; print(struct.calcsize('P') == 8)"
+        if ($Is64 -ne "True") { throw "JARVIS requires 64-bit Python 3.12." }
     }
 
     if ($UpgradePip) {
-        Write-Host "[JARVIS] Upgrading pip tooling in .venv..."
         & $VenvPython -m pip install --upgrade pip setuptools wheel
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to upgrade pip inside .venv."
-        }
+        if ($LASTEXITCODE -ne 0) { throw "Failed to upgrade pip tooling." }
     }
 
-    Write-Host "[JARVIS] Installing JARVIS package and dependencies into .venv..."
-    & $VenvPython -m pip install -e .
-    if ($LASTEXITCODE -ne 0) {
-        throw "pip install -e . failed."
-    }
+    Write-Host "[JARVIS] Installing locked Python dependencies..."
+    $LockFile = Join-Path $ProjectRoot "requirements-lock.txt"
+    if (-not (Test-Path $LockFile)) { throw "Missing requirements-lock.txt" }
+    & $VenvPython -m pip install -r $LockFile
+    if ($LASTEXITCODE -ne 0) { throw "Locked dependency installation failed." }
+    & $VenvPython -m pip install --editable .
+    if ($LASTEXITCODE -ne 0) { throw "JARVIS package installation failed." }
 
-    if (-not $SkipFrontendBuild) {
-        $FrontendPkg = Join-Path $ProjectRoot "frontend\package.json"
-        if (Test-Path $FrontendPkg) {
-            if (Get-Command npm -ErrorAction SilentlyContinue) {
-                Write-Host "[JARVIS] Building compiled React frontend (frontend/dist)..."
-                Push-Location (Join-Path $ProjectRoot "frontend")
-                try {
-                    npm ci
-                    if ($LASTEXITCODE -ne 0) {
-                        npm install
-                    }
-                    npm run build
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Frontend build failed."
-                    }
-                } finally {
-                    Pop-Location
-                }
-            } else {
-                Write-Warning "[JARVIS] frontend/package.json found but 'npm' is unavailable. FastAPI will serve frontend/dashboard.html until frontend/dist is built."
-            }
-        } else {
-            Write-Host "[JARVIS] No frontend/package.json detected; FastAPI will serve frontend/dist (when present) or frontend/dashboard.html."
-        }
-    }
+    Write-Host "[JARVIS] Installing Playwright Chromium (headless browser automation)..."
+    & $VenvPython -m playwright install chromium
+    if ($LASTEXITCODE -ne 0) { throw "Playwright Chromium installation failed." }
 
-    foreach ($Dir in @("data", "data\backups", "logs")) {
-        $FullPath = Join-Path $ProjectRoot $Dir
-        if (-not (Test-Path $FullPath)) {
-            New-Item -ItemType Directory -Path $FullPath -Force | Out-Null
-            Write-Host "[JARVIS] Created directory: $FullPath"
-        }
+    Write-Host "[JARVIS] Preparing Faster-Whisper speech model cache..."
+    & $VenvPython -c "from faster_whisper import WhisperModel; WhisperModel('base', device='cpu', compute_type='int8')"
+    if ($LASTEXITCODE -ne 0) { throw "Faster-Whisper model preparation failed." }
+
+    foreach ($Dir in @("data", "data\backups", "logs", "data\browser_profile", "data\browser_downloads", "data\telegram_uploads")) {
+        New-Item -ItemType Directory -Path (Join-Path $ProjectRoot $Dir) -Force | Out-Null
     }
 
     $EnvPath = Join-Path $ProjectRoot ".env"
-    $EnvExamplePath = Join-Path $ProjectRoot ".env.example"
-    if (-not (Test-Path $EnvPath) -and (Test-Path $EnvExamplePath)) {
-        Copy-Item -Path $EnvExamplePath -Destination $EnvPath
-        Write-Host "[JARVIS] Created .env from .env.example. Populate API keys and Telegram/Tailscale tokens via Windows Credential Manager or .env."
+    $EnvExample = Join-Path $ProjectRoot ".env.example"
+    if (-not (Test-Path $EnvPath)) {
+        if (-not (Test-Path $EnvExample)) { throw "Missing .env.example" }
+        Copy-Item $EnvExample $EnvPath
+        Write-Host "[JARVIS] Created .env from .env.example."
     }
 
-    Write-Host "[JARVIS] Validating JARVIS production configuration via .\.venv\Scripts\python.exe..."
-    & $VenvPython -c "from backend.app.config import get_settings; s = get_settings(); s.ensure_directories(); print(f'Config OK: host={s.jarvis_host}:{s.jarvis_port}, db={s.jarvis_db_path}, logs={s.jarvis_log_dir}')"
-    if ($LASTEXITCODE -ne 0) {
-        throw "JARVIS configuration validation failed."
+    if (-not $SkipFrontendBuild) {
+        $Npm = Get-Command npm -ErrorAction SilentlyContinue
+        if (-not $Npm) { throw "npm was not found. Install Node.js LTS, reopen PowerShell, and rerun install.ps1." }
+        $Frontend = Join-Path $ProjectRoot "frontend"
+        Push-Location $Frontend
+        try {
+            Write-Host "[JARVIS] Installing frontend dependencies and compiling React dashboard..."
+            npm ci
+            if ($LASTEXITCODE -ne 0) { throw "npm ci failed; delete frontend\node_modules and rerun if necessary." }
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw "React dashboard build failed." }
+        } finally { Pop-Location }
     }
 
-    Write-Host "[JARVIS] Installation complete."
+    & $VenvPython -c "from backend.app.config import get_settings; s=get_settings(); s.ensure_directories(); print(f'CONFIG_OK host={s.jarvis_host}:{s.jarvis_port} db={s.jarvis_db_path}')"
+    if ($LASTEXITCODE -ne 0) { throw "JARVIS configuration validation failed." }
+
+    if ($CreateDesktopShortcut) {
+        $Desktop = [Environment]::GetFolderPath("Desktop")
+        $ShortcutPath = Join-Path $Desktop "JARVIS Control Centre.lnk"
+        $Wsh = New-Object -ComObject WScript.Shell
+        $Shortcut = $Wsh.CreateShortcut($ShortcutPath)
+        $Shortcut.TargetPath = "powershell.exe"
+        $Shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ProjectRoot\scripts\start.ps1`" -Mode all -Detach"
+        $Shortcut.WorkingDirectory = $ProjectRoot
+        $Shortcut.WindowStyle = 1
+        $Shortcut.Description = "Start JARVIS Control Centre"
+        $Shortcut.Save()
+        Write-Host "[JARVIS] Desktop shortcut created: $ShortcutPath"
+    }
+
+    Write-Host "[JARVIS] Installation complete." -ForegroundColor Green
+    Write-Host "Next: .\scripts\configure.ps1"
+    Write-Host "Start: .\scripts\start.ps1 -Mode all -Detach"
 } finally {
     Pop-Location
 }

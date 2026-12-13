@@ -12,6 +12,7 @@ param(
     [int]$Port = 8000,
     [int]$TimeoutSeconds = 5,
     [string]$ApiToken = $env:JARVIS_API_TOKEN,
+    [switch]$Detailed,
     [switch]$RestartIfUnhealthy
 )
 
@@ -34,12 +35,28 @@ try {
         if ($Response.status -ne "ready" -or -not $Response.database.healthy) {
             throw "Unexpected health payload: $($Response | ConvertTo-Json -Compress)"
         }
-        Write-Host "[JARVIS] READY: $($Response | ConvertTo-Json -Compress)"
+        Write-Host "[JARVIS] READY: $($Response | ConvertTo-Json -Compress)" -ForegroundColor Green
 
         if ($ApiToken) {
             $Headers = @{ Authorization = "Bearer $ApiToken" }
-            $Detailed = Invoke-RestMethod -Method Get -Uri "http://${HostAddress}:${Port}/health/detailed" -Headers $Headers -TimeoutSec $TimeoutSeconds
-            Write-Host "[JARVIS] DETAILED: providers=$($Detailed.providers.Count) interrupted_tasks=$($Detailed.interrupted_tasks)"
+        } else {
+            $Headers = @{}
+        }
+
+        if ($Detailed) {
+            $DetailedStatus = Invoke-RestMethod -Method Get -Uri "http://${HostAddress}:${Port}/health/detailed" -Headers $Headers -TimeoutSec $TimeoutSeconds
+            $Checks = $DetailedStatus.checks
+            Write-Host "[JARVIS] Database: $($Checks.database.healthy)"
+            Write-Host "[JARVIS] Cloud providers:" 
+            foreach ($Provider in $Checks.cloud_ai_providers) {
+                Write-Host "  - $($Provider.name): configured=$($Provider.configured) status=$($Provider.status)"
+            }
+            Write-Host "[JARVIS] Hermes: available=$($Checks.hermes.available) mode=$($Checks.hermes.mode)"
+            Write-Host "[JARVIS] Voice: enabled=$($Checks.voice.enabled) listening=$($Checks.voice.listening)"
+            Write-Host "[JARVIS] Telegram: enabled=$($Checks.telegram.enabled) running=$($Checks.telegram.running)"
+            Write-Host "[JARVIS] NetBird: enabled=$($Checks.netbird.enabled) connected=$($Checks.netbird.connected)"
+            Write-Host "[JARVIS] Scheduler: $($Checks.scheduler.running)"
+            Write-Host "[JARVIS] Tools registered: $($Checks.tools_registered)"
         }
         exit 0
     } catch {

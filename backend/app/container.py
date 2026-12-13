@@ -130,11 +130,13 @@ class AppContainer:
         hermes_key, _ = secrets.resolve("hermes_api_key", settings.hermes_api_key)
         tg_token, _ = secrets.resolve("telegram_bot_token", settings.telegram_bot_token)
         api_token, _ = secrets.resolve("jarvis_api_token", settings.jarvis_api_token)
+        netbird_key, _ = secrets.resolve("netbird_setup_key", settings.netbird_setup_key)
         effective_settings = settings.model_copy(
             update={
                 "hermes_api_key": hermes_key,
                 "telegram_bot_token": tg_token,
                 "jarvis_api_token": api_token,
+                "netbird_setup_key": netbird_key,
             }
         )
 
